@@ -2,21 +2,20 @@ package app.aaps.pump.equil.manager.command
 
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
-import app.aaps.core.interfaces.sharedPreferences.SP
+import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.pump.equil.manager.AESUtil
 import app.aaps.pump.equil.manager.EquilCmdModel
 import app.aaps.pump.equil.manager.EquilManager
 import app.aaps.pump.equil.manager.EquilResponse
 import app.aaps.pump.equil.manager.Utils
-import java.lang.Exception
 import java.nio.ByteBuffer
 
 abstract class BaseSetting(
     createTime: Long,
     aapsLogger: AAPSLogger,
-    sp: SP,
+    preferences: Preferences,
     equilManager: EquilManager
-) : BaseCmd(createTime, aapsLogger, sp, equilManager) {
+) : BaseCmd(createTime, aapsLogger, preferences, equilManager) {
 
     fun getReqData(): ByteArray {
         val indexByte = Utils.intToBytes(pumpReqIndex)
@@ -38,7 +37,7 @@ abstract class BaseSetting(
             return responseCmd(equilCmdModel, DEFAULT_PORT + "0000")
         } catch (_: Exception) {
             synchronized(this) {
-                cmdStatus = false
+                cmdSuccess = false
             }
         }
         return null
@@ -100,6 +99,9 @@ abstract class BaseSetting(
         val data = getFirstData()
         val equilCmdModel = AESUtil.aesEncrypt(Utils.hexStringToBytes(pwd2), data)
         runCode = reqModel.code
+        // What is returned here is written to the pump next: the command itself.
+        commandSentAt = System.currentTimeMillis()
+        commandSent = true
         return responseCmd(equilCmdModel, port + runCode)
     }
 
@@ -112,11 +114,15 @@ abstract class BaseSetting(
         try {
             aapsLogger.debug(LTag.PUMPCOMM, "getNextEquilResponse=== start ")
             var equilCmdModel: EquilCmdModel = AESUtil.aesEncrypt(Utils.hexStringToBytes(runPwd!!), data)
+            // On a link that is still open the command goes out at once, with the session of the command before: no
+            // decode() runs for it. Found by the pump scenario tests, where the flag was never set.
+            commandSentAt = System.currentTimeMillis()
+            commandSent = true
             return responseCmd(equilCmdModel, port + runCode)
         } catch (e: Exception) {
             aapsLogger.debug(LTag.PUMPCOMM, "getNextEquilResponse===" + e.message)
             synchronized(this) {
-                cmdStatus = false
+                cmdSuccess = false
             }
         }
         return null
